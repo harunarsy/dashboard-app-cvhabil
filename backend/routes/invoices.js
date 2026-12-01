@@ -1646,40 +1646,73 @@ router.delete('/:id', auth, roleGuard('direktur', 'admin'), async (req, res) => 
     // Check after batch locks. If a sales transaction was already using a batch,
     // it finishes before this check; if it starts later, the batch lock blocks it
     // until this transaction commits or rolls back.
-    const { rows: usedOut } = await client.query(
-      `SELECT 1 FROM inventory_mutations m
+    const { rows: outgoing } = await client.query(
+      `SELECT m.batch_id, m.reference_type, m.qty,
+              o.id AS opname_id, o.system_qty, o.physical_qty, o.difference
+       FROM inventory_mutations m
        JOIN inventory_batches b ON b.id = m.batch_id
+       LEFT JOIN stock_opname o ON m.reference_type = 'opname'
+         AND o.id = m.reference_id AND o.batch_id = m.batch_id
+         AND o.product_id = m.product_id AND b.product_id = m.product_id
        WHERE b.source_ref = $1 AND m.type = 'out'
-         AND m.reference_type NOT IN ('faktur', 'faktur-edit', 'faktur-cancelled', 'faktur-restored')
-       LIMIT 1`,
-      [`invoice-${req.params.id}`]
+         AND (m.reference_id = $2 AND m.reference_type IN
+           ('faktur', 'faktur-edit', 'faktur-cancelled', 'faktur-restored')) IS NOT TRUE`,
+      [`invoice-${req.params.id}`, req.params.id]
     );
-    if (usedOut.length > 0) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({
-        error: 'Faktur tidak bisa dihapus: stok dari faktur ini sudah terpakai di nota penjualan. Koreksi lewat Stok Opname.',
-      });
+    const opnameOutByBatch = new Map();
+    const opnameIds = new Set();
+    for (const movement of outgoing) {
+      const qty = Number(movement.qty);
+      const validOpname = movement.opname_id && !opnameIds.has(movement.opname_id) && qty > 0
+        && Number(movement.physical_qty) >= 0
+        && Number(movement.difference) === -qty
+        && Number(movement.system_qty) - Number(movement.physical_qty) === qty;
+      if (!validOpname || invoice.purchase_order_id) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({
+          error: movement.reference_type === 'opname'
+            ? 'Faktur tidak bisa dipindahkan ke Trash: koreksi Stok Opname tidak cocok atau faktur terkait Surat Pesanan.'
+            : 'Faktur tidak bisa dipindahkan ke Trash: batch ini sudah memiliki mutasi stok keluar di luar faktur.',
+        });
+      }
+      opnameIds.add(movement.opname_id);
+      const batchId = Number(movement.batch_id);
+      opnameOutByBatch.set(batchId, (opnameOutByBatch.get(batchId) || 0) + qty);
     }
 
     const inMutations = await loadInvoiceOwnedNetByBatch(client, req.params.id);
+    for (const batchId of opnameOutByBatch.keys()) {
+      if (inMutations.filter((m) => m.batch_id === batchId).length !== 1) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Faktur tidak bisa dipindahkan ke Trash: batch Stok Opname tidak cocok dengan mutasi faktur.' });
+      }
+    }
 
-    // v1.64.1: kunci baris batch + pastikan qty_current cukup ditarik — jangan
-    // pernah membuat qty_current negatif.
+    // Opname sudah mengurangi stok fisik. Reversal hanya boleh menarik sisa
+    // stok yang terbukti cocok, agar Restore tidak menghidupkan stok opname.
+    const reversals = [];
     for (const m of inMutations) {
       const { rows: [b] } = await client.query(
-        'SELECT qty_current FROM inventory_batches WHERE id = $1 FOR UPDATE', [m.batch_id]
+        'SELECT product_id, qty_current FROM inventory_batches WHERE id = $1 FOR UPDATE', [m.batch_id]
       );
-      if (!b || (m.qty > 0 && Number(b.qty_current) < Number(m.qty))) {
+      const opnameOut = opnameOutByBatch.get(m.batch_id) || 0;
+      const qty = m.qty - opnameOut;
+      if (opnameOut && (b?.qty_current == null || Number(b.product_id) !== m.product_id || qty < 0 || Number(b.qty_current) !== qty)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: `Faktur tidak bisa dipindahkan ke Trash: saldo batch #${m.batch_id} tidak cocok dengan koreksi Stok Opname.` });
+      }
+      if (!b || (qty > 0 && Number(b.qty_current) < qty)) {
         await client.query('ROLLBACK');
         return res.status(400).json({
           error: `Faktur tidak bisa dihapus: stok batch #${m.batch_id} sudah berkurang (tersedia ${b ? b.qty_current : 0}, butuh ${m.qty}). Koreksi lewat Stok Opname.`,
         });
       }
+      if (qty !== 0) reversals.push({ ...m, qty });
     }
 
     // v1.64.1: tarik qty_current + catat mutasi penanda 'faktur-cancelled' (out),
     // simetris dgn 'nota-cancelled' (in) di sales.js — dipakai RESTORE utk hitung balik.
-    for (const m of inMutations) {
+    for (const m of reversals) {
       const { rows: updatedBatchRows } = await client.query(
         'UPDATE inventory_batches SET qty_current = qty_current - $1 WHERE id = $2 RETURNING id',
         [m.qty, m.batch_id]

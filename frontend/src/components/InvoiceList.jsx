@@ -1448,7 +1448,12 @@ export default function InvoiceList({
       setDeleteConfirm(null);
       showToast("🗑️ Faktur dipindahkan ke trash");
     } catch (e) {
-      showToast("Gagal menghapus faktur");
+      const message = e.response?.data?.error;
+      showToast(
+        typeof message === "string" && message.trim()
+          ? message
+          : "Gagal menghapus faktur",
+      );
     }
   };
   const handleRestore = async (id) => {

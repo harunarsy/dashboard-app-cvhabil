@@ -1,5 +1,10 @@
 # Feedback Log
 
+## [2026-12-01] - Faktur gagal dipindahkan ke Trash
+- Stok batch faktur sudah dinolkan oleh Stok Opname. Pemeriksaan produksi dilakukan dengan transaksi read-only.
+- Guard Trash menganggap mutasi keluar `opname` sebagai pemakaian nota penjualan. UI membuang alasan penolakan API dan hanya menampilkan “Gagal menghapus faktur”.
+- Fix lokal: cocokkan mutasi keluar dengan catatan Stok Opname dan saldo batch sebelum menarik sisa stok. Faktur terkait SP dan pemakaian lewat nota tetap dilindungi.
+
 ## [2026-09-29] - Inventory Tampak Kosong: Kode Membaca Kolom Migrasi Sebelum Migrasinya Jalan (P1)
 - **Gejala owner**: halaman Inventory menampilkan "Belum ada produk" (0 produk) padahal data ada; muncul bersamaan dengan rilis fitur presisi ED.
 - **Akar masalah**: kode fitur sudah membaca kolom `expired_date_precision` (ditambahkan migrasi `20260929_023`) sementara migrasi belum diterapkan ke DB → query daftar produk error → daftar kosong. Bukan data hilang: 319 batch / 85 produk tetap utuh (diverifikasi hitungan + hash).

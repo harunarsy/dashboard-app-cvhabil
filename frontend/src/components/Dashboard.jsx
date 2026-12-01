@@ -39,9 +39,20 @@ const {
 
 const RELEASES = [
   {
+    version: "v1.68.5-stable",
+    date: "1 Desember 2026",
+    status: "latest",
+    changes: [
+      {
+        type: "fix",
+        text: "Faktur tanpa SP bisa dipindah ke Trash setelah koreksi Stok Opname yang sesuai. Jika penghapusan ditolak, alasannya ditampilkan.",
+      },
+    ],
+  },
+  {
     version: "v1.68.4-stable",
     date: "22 November 2026",
-    status: "latest",
+    status: "previous",
     changes: [
       {
         type: "improvement",

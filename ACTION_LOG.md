@@ -4,6 +4,12 @@
 > Perbarui setiap kali ada tahap berubah — jangan menunggu sampai akhir.
 > Pola kerja: Opus = mandor (memecah, memutuskan, memverifikasi), Sonnet/Haiku = pelaksana. Lihat `~/.claude/CLAUDE.md`.
 
+## 1 Des 2026: faktur pembelian gagal dipindah ke Trash (LOKAL)
+- Investigasi faktur pembelian: telusuri respons DELETE, transaksi stok, dan cara UI menampilkan kegagalan. Baseline `v1.68.4-stable`, branch lokal `fix/hapus-faktur-trash`.
+- Rencana: reproduksi dengan data uji, perbaiki akar masalah, verifikasi Trash/Restore serta stok, lalu commit lokal.
+- Akar masalah terverifikasi dari DB produksi read-only: stok faktur tanpa SP sudah dikoreksi menjadi nol lewat opname. Guard menganggap mutasi itu pemakaian nota. Fix: hitung koreksi per batch dari opname yang dapat diverifikasi, kembalikan saat restore hanya stok yang ditarik oleh Trash, tampilkan alasan API; pertahankan proteksi penjualan dan aturan SP/hapus permanen.
+- Fix `v1.68.5-stable`: kondisi awal HTTP 400 berhasil direproduksi di PostgreSQL 15 lokal; setelah fix sembilan skenario HTTP lulus, termasuk saldo nol, opname parsial, pengulangan Trash/Restore, saldo tidak cocok, pemakaian nota, mutasi faktur lain, batch/produk salah, dan terkait SP. Suite backend, 358 tes frontend (1 skip), build dan checker versi lulus. Commit di branch lokal `fix/hapus-faktur-trash`; produksi hanya dibaca, menunggu approval untuk deploy.
+
 ## Update 22 Nov 2026: pilot TanStack Query Dashboard (LOKAL)
 - **Scope:** tiga panggilan insight (restock, dormant 30 hari, pinjaman) digabung menjadi satu query `dashboardInsights`, dan detail nota harian menjadi query per tanggal dengan `enabled` saat tanggal dipilih. Cache 5 menit, ikut config global.
 - **Bukti ukur endpoint produksi (akun admin, GET read-only):** restock 76 sampai 82 ms, dormant 63 sampai 71 ms, pinjaman 56 sampai 65 ms, paralel ketiganya 76 ms; detail nota harian 57 sampai 58 ms; bootstrap 72 sampai 114 ms; weekly summary 63 sampai 70 ms. Jadi kunjungan ulang yang sebelumnya memanggil ulang insight menghemat sekitar 76 ms plus server load.

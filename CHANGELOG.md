@@ -2,6 +2,11 @@
 
 Semua perubahan signifikan pada Habil SuperApp akan dicatat di file ini.
 
+## [v1.68.5-stable] - 2026-12-01
+
+- Faktur tanpa SP dapat dipindahkan ke Trash setelah pengurangan stok lewat Stok Opname terverifikasi. Trash hanya menarik sisa stok faktur yang masih ada; restore hanya mengembalikan jumlah yang ditarik oleh Trash. Pengaman pemakaian stok oleh nota tetap berlaku.
+- Dialog hapus faktur menampilkan alasan penolakan dari server.
+
 ## [v1.68.4-stable] - 2026-11-22
 
 - Dashboard memakai cache TanStack Query untuk insight (restock, dormant, pinjaman) dan detail nota harian. Pindah halaman lalu kembali dalam 5 menit tidak lagi memanggil ulang ketiga endpoint insight.
