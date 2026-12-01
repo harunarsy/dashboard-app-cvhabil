@@ -1451,7 +1451,7 @@ export default function InvoiceList({
       const message = e.response?.data?.error;
       showToast(
         typeof message === "string" && message.trim()
-          ? message
+          ? `❌ ${message.trim()}`
           : "Gagal menghapus faktur",
       );
     }
